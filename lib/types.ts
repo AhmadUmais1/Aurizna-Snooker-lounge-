@@ -32,4 +32,4 @@ export type Repeat = 'once' | 'daily' | 'weekly' | 'monthly' | '3months' | '6mon
 export interface Reminder { id: string; title: string; note: string; branchId: string; first: number; due: number; repeat: Repeat; snooze?: number }
 export interface Done { id: string; title: string; branchId: string; at: number }
 export interface Log extends Money { branchId: string; text: string }
-export interface State { v: 1; club: string; users: User[]; branches: Branch[]; reminders: Reminder[]; done: Done[]; log: Log[] }
+export interface State { v: 1; club: string; users: User[]; branches: Branch[]; reminders: Reminder[]; done: Done[]; log: Log[]; /** Ids of the latest saved changes, so none is applied twice. */ applied?: string[] }

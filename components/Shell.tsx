@@ -49,10 +49,24 @@ function Login() {
       <Field label="Name" value={name} onChange={setName} />
       <Num label="PIN" value={pin} onChange={setPin} />
       <button type="submit" className="btn main">Sign in</button>
+      <Connect />
     </form></div>;
 }
+function Connect() {
+  const { shared, join } = useApp();
+  const [open, setOpen] = useState(false), [code, setCode] = useState(''), [wait, setWait] = useState(false);
+  if (shared.status !== 'off') return <span className="mut small">Shared records are on{shared.status === 'offline' ? ' (no internet now)' : ''}</span>;
+  const go = async () => {
+    if (!confirm('Replace the records on this phone with the shared records?')) return;
+    setWait(true); if (await join(code.trim())) setOpen(false); setWait(false);
+  };
+  return <>
+    <Btn kind="soft" onClick={() => setOpen(true)}>Connect to shared records</Btn>
+    {open && <Modal title="Connect this phone" onClose={() => setOpen(false)}><Field label="Club code" type="password" value={code} onChange={setCode} /><Btn disabled={wait || !code.trim()} onClick={go}>{wait ? 'Connecting…' : 'Connect'}</Btn></Modal>}
+  </>;
+}
 function Main() {
-  const { user, state, branch, all, pick, toggle, dark, signOut, act } = useApp();
+  const { user, state, branch, all, pick, toggle, dark, signOut, act, shared } = useApp();
   const u = user!, now = useNow(15000);
   const pages = PAGES.filter(p => p[3](u));
   const first = u.role === 'owner' ? 'home' : pages.some(p => p[0] === 'tables') ? 'tables' : 'cash';
@@ -101,6 +115,7 @@ function Main() {
         {u.role === 'owner' && state.branches.length > 1
           ? <nav className="switch" aria-label="Branch">{[['all', 'All'], ...state.branches.map(b => [b.id, b.name])].map(([id, t]) => <button type="button" key={id} aria-pressed={id === 'all' ? all : !all && branch.id === id} onClick={() => pick(id)}>{t}</button>)}</nav>
           : <span className="pill">{branch.name}</span>}
+        {shared.status !== 'off' && <span role="status" title={shared.note} className={'pill ' + (shared.status === 'ok' ? 'ok' : shared.status === 'offline' ? 'warn' : 'bad')}>{shared.status === 'error' ? 'Not syncing' : shared.status === 'offline' ? `Offline${shared.waiting ? `, ${shared.waiting} waiting` : ''}` : shared.waiting ? 'Sending…' : 'Synced'}</span>}
         <Btn small kind="soft" onClick={toggle}>{dark ? 'Light' : 'Dark'}</Btn>
       </header>
       <div className="content">

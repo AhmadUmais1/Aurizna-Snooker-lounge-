@@ -177,7 +177,9 @@ export function Promos() {
 }
 
 export function Settings() {
-  const { state, user, act, restore, say } = useApp();
+  const { state, user, act, restore, say, shared, upload, join, disconnect } = useApp();
+  const [code, setCode] = useState(''), [wait, setWait] = useState(false);
+  const connect = async (fn: (c: string) => Promise<boolean>, ask: string) => { if (!confirm(ask)) return; setWait(true); await fn(code.trim()); setWait(false); };
   const [pin, setPin] = useState(''), [paste, setPaste] = useState('');
   const backup = async () => {
     const text = JSON.stringify(state);
@@ -189,8 +191,19 @@ export function Settings() {
   return <>
     <Head title="Settings" sub={user!.name} />
     <Card title="Change your PIN"><Num label="New PIN, 4 to 8 digits" value={pin} onChange={setPin} /><Btn onClick={() => { if (act((_, __, u) => { E.need(/^\d{4,8}$/.test(pin), 'PIN must be 4 to 8 digits'); u.pin = pin; }, 'PIN changed')) setPin(''); }}>Change PIN</Btn></Card>
+    {user!.role === 'owner' && <Card title="Shared records">
+      {shared.status === 'off' ? <>
+        <p className="mut small">Both phones then see the same records. Choose a club code of at least 10 characters and keep it private.</p>
+        <Field label="Club code" type="password" value={code} onChange={setCode} />
+        <Btn disabled={wait || code.trim().length < 10} onClick={() => connect(upload, 'Upload the records on THIS phone as the shared records?')}>Upload this phone's records</Btn>
+        <Btn kind="soft" disabled={wait || !code.trim()} onClick={() => connect(join, 'Replace the records on this phone with the shared records?')}>Use the shared records instead</Btn>
+      </> : <>
+        <p className="mut small">{shared.status === 'ok' ? 'This phone is connected.' : shared.note}{shared.waiting > 0 && ` ${shared.waiting} change(s) waiting to be sent.`}</p>
+        <Btn kind="bad" onClick={() => { if (confirm('Stop sharing on this phone? Changes not yet sent stay only here.')) disconnect(); }}>Disconnect this phone</Btn>
+      </>}
+    </Card>}
     {user!.role === 'owner' && <Card title="Backup">
-      <p className="mut small">Records are stored only on this device. Save a backup often and keep it private: it includes sign-in PINs.</p>
+      <p className="mut small">{shared.status === 'off' ? 'Records are stored only on this device.' : 'A backup is your own copy of all records.'} Save a backup often and keep it private: it includes sign-in PINs.</p>
       <Btn onClick={backup}>Save a backup</Btn>
       <details><summary>Restore a backup</summary><Field label="Paste the backup text" value={paste} onChange={setPaste} /><Btn kind="bad" onClick={() => { if (confirm('Replace all records on this device with this backup?') && restore(paste)) setPaste(''); }}>Restore</Btn></details>
     </Card>}

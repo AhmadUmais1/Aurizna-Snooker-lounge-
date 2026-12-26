@@ -18,8 +18,18 @@ On your own computer instead: Node 22, Java 21 and Android Studio, then `npm ci 
 
 Change both PINs before real use (Settings, and Employees). Then check rates, tables, opening cash and canteen stock.
 
+## Two phones, same records
+1. In Supabase, open **SQL Editor**, paste all of `supabase/setup.sql`, and press **Run** (once).
+2. Install the new APK on both phones.
+3. On the phone whose records you want to keep: sign in as owner, **Settings > Shared records**, choose a club code (10+ characters), **Upload this phone's records**.
+4. On the other phone: on the sign-in screen, **Connect to shared records**, type the same club code.
+
+Without internet a phone keeps working and sends its changes later. If both phones changed the same thing, the first one saved wins and the other phone is told to do it again.
+
+Anyone with the club code gets all records, including PINs. Employee limits are checked by the app, not by the database.
+
 ## Not in this version
-- Syncing between phones, and the web version seeing the same records (needs the server, planned with Supabase).
+- The web version seeing the same records.
 - Thermal printer printing. Bills can be shared as text.
 
 ## Rules assumed, please confirm

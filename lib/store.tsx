@@ -4,9 +4,13 @@ import { SystemBars, SystemBarsStyle } from '@capacitor/core';
 import { Preferences } from '@capacitor/preferences';
 import { Refused, seed, newBranch } from './engine.ts';
 import { syncNotifications } from './notify.ts';
+import { cloud, Offline } from './cloud.ts';
+import { change, same, sync, view, type Link } from './sync.ts';
 import type { Branch, State, User } from './types.ts';
 
-const KEY = 'aurizna-v1', IDLE = 5 * 60e3;
+const KEY = 'aurizna-v1', LINK = 'aurizna-sync', IDLE = 5 * 60e3, EVERY = 4000;
+/** 'off' until this phone is connected to the shared database. */
+export interface Shared { status: 'off' | 'ok' | 'offline' | 'error'; waiting: number; note: string }
 export interface Ctx {
   state: State; user: User | null; branch: Branch; all: boolean; dark: boolean; msg: { text: string; bad: boolean } | null;
   signIn(name: string, pin: string): boolean; signOut(): void; pick(id: string): void; toggle(): void;
@@ -14,6 +18,12 @@ export interface Ctx {
   /** Runs a change on a copy. A refused rule shows its message and nothing is saved. */
   act(fn: (s: State, b: Branch, u: User) => void, ok?: string): boolean;
   restore(json: string): boolean;
+  shared: Shared;
+  /** Downloads the shared records onto this phone, replacing what is on it. */
+  join(code: string): Promise<boolean>;
+  /** First phone only: uploads this phone's records and sets the club code. */
+  upload(code: string): Promise<boolean>;
+  disconnect(): void;
 }
 const C = createContext<Ctx>(null!);
 export const useApp = () => useContext(C);
@@ -29,22 +39,78 @@ export function Provider({ children }: { children: ReactNode }) {
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   const say = useCallback((text: string, bad = false) => { clearTimeout(timer.current); setMsg({ text, bad }); timer.current = setTimeout(() => setMsg(null), 4000); }, []);
-  const save = useCallback((s: State) => {
-    live.current = s; setState(s);
-    Preferences.set({ key: KEY, value: JSON.stringify(s) }).catch(() => say('Could not save on this device', true));
-    syncNotifications(s);
+  const [shared, setShared] = useState<Shared>({ status: 'off', waiting: 0, note: '' });
+  const link = useRef<Link | null>(null);
+  const busy = useRef(false), again = useRef(false);
+
+  const persist = useCallback(() => {
+    const failed = () => say('Could not save on this device', true);
+    if (link.current) Preferences.set({ key: LINK, value: JSON.stringify(link.current) }).catch(failed);
+    Preferences.set({ key: KEY, value: JSON.stringify(live.current) }).catch(failed);
   }, [say]);
+  const show = useCallback((s: State) => {
+    const changed = !live.current || !same(live.current.reminders, s.reminders);
+    live.current = s; setState(s); if (changed) syncNotifications(s);
+  }, []);
+
+  const tick = useCallback(async () => {
+    if (!link.current) return;
+    if (busy.current) { again.current = true; return; }
+    busy.current = true;
+    const code = link.current.code, mine = () => link.current?.code === code;
+    try {
+      do {
+        again.current = false;
+        let moved = false;
+        const dropped = await sync(cloud(code), () => link.current!, l => { if (mine()) { moved = true; link.current = l; } });
+        if (!mine()) return;
+        if (moved) { show(view(link.current!).state); persist(); }
+        if (dropped) say('The other phone changed this first. Please check it and do it again.', true);
+      } while (again.current && mine());
+      setShared({ status: 'ok', waiting: link.current?.queue.length ?? 0, note: '' });
+    } catch (e) {
+      if (mine()) setShared({ status: e instanceof Offline ? 'offline' : 'error', waiting: link.current!.queue.length, note: (e as Error).message });
+    } finally { busy.current = false; }
+  }, [persist, say, show]);
+
+  const save = useCallback((s: State) => {
+    if (link.current) {
+      const c = change(live.current, s);
+      // The database's copy of this change marks itself as applied, so a lost reply cannot apply it twice.
+      if (c.ops.length) { link.current = { ...link.current, queue: [...link.current.queue, c] }; s = view(link.current).state; }
+      setShared(x => ({ ...x, waiting: link.current!.queue.length }));
+    }
+    show(s); persist();
+    void tick();
+  }, [persist, show, tick]);
+
+  useEffect(() => {
+    const run = () => { if (!document.hidden) void tick(); };
+    const timer = setInterval(run, EVERY);
+    addEventListener('online', run); document.addEventListener('visibilitychange', run);
+    return () => { clearInterval(timer); removeEventListener('online', run); document.removeEventListener('visibilitychange', run); };
+  }, [tick]);
+
+  const replace = useCallback(async (next: Link) => {
+    // Keeps one copy of what this phone had, in case the wrong phone was connected.
+    await Preferences.set({ key: KEY + '-before-sync', value: JSON.stringify(live.current) });
+    link.current = next; show(next.base); persist(); setUserId(''); setShared({ status: 'ok', waiting: 0, note: '' });
+  }, [persist, show]);
 
   useEffect(() => {
     (async () => {
-      const [{ value }, theme] = await Promise.all([Preferences.get({ key: KEY }), Preferences.get({ key: KEY + '-theme' })]);
+      const [{ value }, theme, linked] = await Promise.all([Preferences.get({ key: KEY }), Preferences.get({ key: KEY + '-theme' }), Preferences.get({ key: LINK })]);
       setDark(theme.value !== 'light');
       let s: State;
       // Never replace saved records that cannot be read.
-      try { s = value ? JSON.parse(value) : seed(); } catch { setBroken(true); return; }
-      save(s);
+      try {
+        if (linked.value) { link.current = JSON.parse(linked.value) as Link; s = view(link.current).state; setShared({ status: 'ok', waiting: link.current.queue.length, note: '' }); }
+        else s = value ? JSON.parse(value) : seed();
+      } catch { setBroken(true); return; }
+      show(s); persist();
+      void tick();
     })();
-  }, [save]);
+  }, [persist, show, tick]);
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
     // Keeps the phone's clock and battery icons readable in both themes.
@@ -68,7 +134,27 @@ export function Provider({ children }: { children: ReactNode }) {
   const branch = state.branches.find(b => b.id === bid) ?? state.branches[0];
 
   const value: Ctx = {
-    state, user, branch, all, dark, msg, say,
+    state, user, branch, all, dark, msg, say, shared,
+    async join(code) {
+      try {
+        const r = await cloud(code).pull(0);
+        if (r.status === 'empty') { say('No records uploaded yet. On the first phone, sign in as owner and use Settings.', true); return false; }
+        await replace({ code, version: r.version!, base: r.state!, queue: [] });
+        say('Connected. Sign in with your name and PIN.'); return true;
+      } catch (e) { say((e as Error).message, true); return false; }
+    },
+    async upload(code) {
+      try {
+        const base = structuredClone(live.current);
+        const r = await cloud(code).create(base);
+        await replace({ code, version: r.version, base, queue: [] });
+        say('Uploaded. Now connect the other phone.'); return true;
+      } catch (e) { say((e as Error).message, true); return false; }
+    },
+    disconnect() {
+      link.current = null; setShared({ status: 'off', waiting: 0, note: '' });
+      Preferences.remove({ key: LINK }); persist();
+    },
     signIn(name, pin) {
       const u = live.current.users.find(x => x.name.toLowerCase() === name.trim().toLowerCase() && x.pin === pin);
       if (!u) { say('Wrong name or PIN', true); return false; }
