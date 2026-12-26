@@ -97,8 +97,8 @@ export function Employees() {
   const isNew = edit && !state.users.some(u => u.id === edit.id);
   const save = () => { if (act((s, br, owner) => {
     const u = { ...edit!, name: edit!.name.trim(), limit: n(limit) };
-    u.name = E.validName(u.name); E.need(!E.taken(s.users, u.id, u.name), 'That name is already used');
-    E.need(/^\d{4,8}$/.test(u.pin), 'PIN must be 4 to 8 digits'); E.need(u.limit >= 0, 'Enter the credit limit, or 0');
+    u.name = E.validName(u.name); 
+    E.need(/^\d{4,8}$/.test(u.pin), 'PIN must be 4 to 8 digits'); E.need(!s.users.some(x => x.id !== u.id && x.pin === u.pin && x.name.toLowerCase() === u.name.toLowerCase()), 'Someone with this name already uses that PIN. Choose another PIN.'); E.need(u.limit >= 0, 'Enter the credit limit, or 0');
     s.users = s.users.some(x => x.id === u.id) ? s.users.map(x => x.id === u.id ? u : x) : [...s.users, u];
     s.log.unshift({ id: E.uid(), ts: Date.now(), by: owner.name, branchId: u.branchId, text: `Access saved for ${u.name}` });
   }, 'Access saved')) setEdit(null); };
@@ -140,7 +140,7 @@ export function Rates() {
       <Picks label="Available" options={[[0, 'On'], [1, 'Off']]} value={game.g.off ? 1 : 0} onChange={v => setGame({ ...game, g: { ...game.g, off: !!v } })} />
       <Btn onClick={() => { if (act((s, br, u) => {
         const g = { ...game.g, name: game.g.name.trim(), rate: n(game.rate), min: n(game.min || '0') };
-        g.name = E.validName(g.name, 'game name'); E.need(!E.taken(br.games, g.id, g.name), 'That game is already in the list'); E.need(g.rate > 0, 'Enter the rate');
+        g.name = E.validName(g.name, 'game name'); E.need(g.rate > 0, 'Enter the rate');
         const old = br.games.find(x => x.id === g.id);
         br.games = old ? br.games.map(x => x.id === g.id ? g : x) : [...br.games, g];
         log(s, br, u, old ? `${g.name}: ${E.rs(old.rate)} to ${E.rs(g.rate)}${g.off ? ', switched off' : ''}` : `${g.name} added at ${E.rs(g.rate)}`);
@@ -153,7 +153,7 @@ export function Rates() {
       <p className="mut small">Leave the rate empty to use the normal rate.</p>
       <Btn onClick={() => setTid('')}>Done</Btn>
     </Modal>}
-    {name !== null && <Modal title="Rename branch" onClose={() => setName(null)}><Field label="Branch name" value={name} onChange={setName} /><Btn onClick={() => { if (act((s, br) => { const v = E.validName(name, 'branch name'); E.need(!E.taken(s.branches, br.id, v), 'The other branch has this name'); br.name = v; }, 'Saved')) setName(null); }}>Save</Btn></Modal>}
+    {name !== null && <Modal title="Rename branch" onClose={() => setName(null)}><Field label="Branch name" value={name} onChange={setName} /><Btn onClick={() => { if (act((_, br) => { const v = E.validName(name, 'branch name'); br.name = v; }, 'Saved')) setName(null); }}>Save</Btn></Modal>}
   </>;
 }
 

@@ -25,7 +25,6 @@ export function validName(text: string, what = 'name') {
   need(/\p{L}/u.test(q) && /^[\p{L}\p{M}\p{N} .'&-]+$/u.test(q), `Use letters and numbers in the ${what}`);
   return q;
 }
-export const taken = (list: { id: string; name: string }[], id: string, name: string) => list.some(x => x.id !== id && x.name.toLowerCase() === name.toLowerCase());
 
 /** Returns the player for a typed name or code, creating a new one when needed. */
 export function findOrAdd(b: Branch, text: string, now = Date.now()): Who {
