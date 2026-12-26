@@ -1,0 +1,2 @@
+{ "appId": "com.aurizna.lounge", "appName": "Aurizna Snooker Lounge", "webDir": "out",
+  "plugins": { "LocalNotifications": { "smallIcon": "ic_stat_bell", "iconColor": "#0b6e4f" } } }

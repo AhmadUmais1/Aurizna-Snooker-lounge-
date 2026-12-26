@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Aurizna Snooker Lounge</string>
+    <string name="title_activity_main">Aurizna Snooker Lounge</string>
+    <string name="package_name">com.aurizna.lounge</string>
+    <string name="custom_url_scheme">com.aurizna.lounge</string>
+</resources>
