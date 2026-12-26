@@ -1,0 +1,12 @@
+# The web version: the same code as the Android app. Netlify rebuilds it after every push.
+[build]
+  command = "npm test && npm run build"
+  publish = "out"
+[build.environment]
+  NODE_VERSION = "22"
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Frame-Options = "DENY"
+    Referrer-Policy = "no-referrer"
+    X-Robots-Tag = "noindex"

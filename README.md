@@ -19,6 +19,10 @@ The sign-in screen and Settings show the version, and the APK file is named afte
 - 1.0: first app
 - 1.1: two phones share records
 - 1.2: version shown in the app and in the APK name
+- 1.3: web version, basic validations, remember me
+
+## Web version
+Import the repository in Netlify; `netlify.toml` has the settings. Every push updates the site. A commit marked `[skip ci]` does not.
 
 ## First sign in
 | Name | PIN |
