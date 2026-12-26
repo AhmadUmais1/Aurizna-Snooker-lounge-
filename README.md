@@ -10,6 +10,13 @@ Version 1: an Android app for one phone or tablet. Records are stored on that de
 
 On your own computer instead: Node 22, Java 21 and Android Studio, then `npm ci && npm run apk`.
 
+## Versions
+The sign-in screen and Settings show the version, and the APK file is named after it. For each new release, raise `version` in `package.json` (`npm version minor --no-git-tag-version`). The build number rises by itself.
+
+- 1.0: first app
+- 1.1: two phones share records
+- 1.2: version shown in the app and in the APK name
+
 ## First sign in
 | Name | PIN |
 |---|---|

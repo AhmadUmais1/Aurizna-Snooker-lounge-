@@ -1,5 +1,8 @@
 apply plugin: 'com.android.application'
 
+// The version is set in package.json; the build number goes up with every GitHub build.
+def appVersion = new groovy.json.JsonSlurper().parse(file('../../package.json')).version.replaceAll(/\.0$/, '')
+
 android {
     namespace = "com.aurizna.lounge"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -8,7 +11,7 @@ android {
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode Integer.parseInt(System.getenv("GITHUB_RUN_NUMBER") ?: "1")
-        versionName "1.0"
+        versionName appVersion
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -24,6 +27,9 @@ android {
             keyAlias 'androiddebugkey'
             keyPassword 'android'
         }
+    }
+    applicationVariants.all { variant ->
+        variant.outputs.all { outputFileName = "Aurizna-${appVersion}-build${defaultConfig.versionCode}.apk" }
     }
     buildTypes {
         release {

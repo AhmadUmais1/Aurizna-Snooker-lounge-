@@ -50,6 +50,7 @@ function Login() {
       <Num label="PIN" value={pin} onChange={setPin} />
       <button type="submit" className="btn main">Sign in</button>
       <Connect />
+      <span className="mut small">{process.env.NEXT_PUBLIC_VERSION}</span>
     </form></div>;
 }
 function Connect() {

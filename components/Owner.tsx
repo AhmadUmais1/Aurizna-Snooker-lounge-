@@ -189,7 +189,7 @@ export function Settings() {
     } catch (e) { if (!/cancel|abort/i.test(String(e))) say('Could not make the backup', true); }
   };
   return <>
-    <Head title="Settings" sub={user!.name} />
+    <Head title="Settings" sub={`${user!.name} · ${process.env.NEXT_PUBLIC_VERSION}`} />
     <Card title="Change your PIN"><Num label="New PIN, 4 to 8 digits" value={pin} onChange={setPin} /><Btn onClick={() => { if (act((_, __, u) => { E.need(/^\d{4,8}$/.test(pin), 'PIN must be 4 to 8 digits'); u.pin = pin; }, 'PIN changed')) setPin(''); }}>Change PIN</Btn></Card>
     {user!.role === 'owner' && <Card title="Shared records">
       {shared.status === 'off' ? <>
