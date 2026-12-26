@@ -31,8 +31,8 @@ export function Canteen() {
       <Num label="Price" value={edit.price} onChange={price => setEdit({ ...edit, price })} />
       <Num label="Stock" value={edit.stock} onChange={stock => setEdit({ ...edit, stock })} />
       <Btn onClick={() => { if (act((_, br) => {
-        E.need(edit.name.trim(), 'Enter the item name'); E.need(n(edit.price) > 0, 'Enter the price'); E.need(n(edit.stock) >= 0, 'Enter the stock');
-        const item = { id: edit.id || E.uid(), name: edit.name.trim(), price: n(edit.price), stock: n(edit.stock) };
+        const name = E.validName(edit.name, 'item name'); E.need(!E.taken(br.items, edit.id, name), 'That item is already in the list'); E.need(n(edit.price) > 0, 'Enter the price'); E.need(n(edit.stock) >= 0, 'Enter the stock');
+        const item = { id: edit.id || E.uid(), name, price: n(edit.price), stock: n(edit.stock) };
         br.items = edit.id ? br.items.map(i => i.id === item.id ? item : i) : [...br.items, item];
       }, 'Item saved')) setEdit(null); }}>Save</Btn>
     </Modal>}

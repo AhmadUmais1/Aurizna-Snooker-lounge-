@@ -9,11 +9,11 @@ export const Btn = ({ children, kind = 'main', onClick, disabled, small }: { chi
   <button type="button" className={`btn ${kind}${small ? ' sm' : ''}`} onClick={onClick} disabled={disabled}>{children}</button>;
 export const Pill = ({ children, kind = '' }: { children: ReactNode; kind?: '' | 'ok' | 'bad' | 'warn' }) => <span className={'pill ' + kind}>{children}</span>;
 
-export function Field({ label, value, onChange, type = 'text', mode, placeholder, list }: { label: string; value: string; onChange(v: string): void; type?: string; mode?: 'numeric' | 'text'; placeholder?: string; list?: string }) {
+export function Field({ label, value, onChange, type = 'text', mode, placeholder, list, maxLength = 60 }: { maxLength?: number; label: string; value: string; onChange(v: string): void; type?: string; mode?: 'numeric' | 'text'; placeholder?: string; list?: string }) {
   const id = useId();
-  return <div className="field"><label htmlFor={id}>{label}</label><input id={id} type={type} inputMode={mode} value={value} placeholder={placeholder} list={list} autoComplete="off" onChange={e => onChange(e.target.value)} /></div>;
+  return <div className="field"><label htmlFor={id}>{label}</label><input id={id} type={type} inputMode={mode} value={value} placeholder={placeholder} list={list} autoComplete="off" maxLength={maxLength} onChange={e => onChange(e.target.value)} /></div>;
 }
-export const Num = (p: { label: string; value: string; onChange(v: string): void; placeholder?: string }) => <Field {...p} mode="numeric" onChange={v => p.onChange(v.replace(/\D/g, ''))} />;
+export const Num = (p: { label: string; value: string; onChange(v: string): void; placeholder?: string }) => <Field {...p} maxLength={8} mode="numeric" onChange={v => p.onChange(v.replace(/\D/g, ''))} />;
 /** Empty or non-numeric text becomes NaN, so the rules refuse it instead of reading it as zero. */
 export const n = (s: string) => s.trim() === '' ? NaN : Number(s);
 

@@ -17,6 +17,16 @@ export const player = (b: Branch, id: string) => b.players.find(p => p.id === id
 export const label = (b: Branch, w: Who) => { const p = player(b, w.id); return p ? `${p.name} (${p.code})` : w.name; };
 export const side = (b: Branch, s: { teams: Who[][] }, i: number) => s.teams[i].map(w => label(b, w)).join(' & ');
 
+/** Names of people, items, games and branches: 2 to 30 characters with at least one letter or a number plus letter. */
+export function validName(text: string, what = 'name') {
+  const q = text.trim().replace(/\s+/g, ' ');
+  need(q, `Enter the ${what}`);
+  need(q.length >= 2 && q.length <= 30, `The ${what} must be 2 to 30 characters`);
+  need(/\p{L}/u.test(q) && /^[\p{L}\p{M}\p{N} .'&-]+$/u.test(q), `Use letters and numbers in the ${what}`);
+  return q;
+}
+export const taken = (list: { id: string; name: string }[], id: string, name: string) => list.some(x => x.id !== id && x.name.toLowerCase() === name.toLowerCase());
+
 /** Returns the player for a typed name or code, creating a new one when needed. */
 export function findOrAdd(b: Branch, text: string, now = Date.now()): Who {
   const q = text.trim(); need(q, 'Enter every player name');
@@ -28,6 +38,7 @@ export function findOrAdd(b: Branch, text: string, now = Date.now()): Who {
     p = same[0];
   }
   if (!p) {
+    validName(q, 'player name');
     p = { id: uid(), name: q, code: `${q.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8) || 'PLAYER'}-${++b.codeNo}`, saved: false, seen: now };
     b.players.push(p);
   }
@@ -50,8 +61,8 @@ export function startGame(b: Branch, o: Start, now = Date.now()) {
   const clash = who.find(w => busy.includes(w.id));
   need(!clash, `${clash?.name} is already playing on another table`);
   const mode = century ? 'single' : o.mode;
-  if (mode === 'session') need(Number.isInteger(o.bestOf) && o.bestOf >= 3 && o.bestOf % 2 === 1, 'Best of must be an odd number, 3 or more');
-  if (mode === 'final') need(Number.isInteger(o.finalSize) && o.finalSize >= 1, 'Enter the final size');
+  if (mode === 'session') need(Number.isInteger(o.bestOf) && o.bestOf >= 3 && o.bestOf % 2 === 1 && o.bestOf <= 99, 'Best of must be an odd number from 3 to 99');
+  if (mode === 'final') need(Number.isInteger(o.finalSize) && o.finalSize >= 1 && o.finalSize <= 99, 'Final size must be 1 to 99');
   const teams = century ? who.map(w => [w]) : dbl ? [who.slice(0, 2), who.slice(2)] : [[who[0]], [who[1]]];
   b.sessions[o.tid] = { tid: o.tid, gid: g.id, gname: g.name, by: g.by, dbl, rate: rateOf(t, g, dbl), min: g.min, mode, bestOf: o.bestOf, finalSize: mode === 'final' ? o.finalSize : 0, teams, tally: [0, 0], frames: [], start: now, frameStart: now };
 }
@@ -66,7 +77,7 @@ export const finalResult = (tally: [number, number], k: number, l: 0 | 1): [numb
 export function callFinal(b: Branch, tid: string, k: number) {
   const s = b.sessions[tid];
   need(s && s.by === 'frame' && s.mode === 'single', 'A final can be called only in a single game');
-  need(Number.isInteger(k) && k >= 1, 'Enter the final size');
+  need(Number.isInteger(k) && k >= 1 && k <= 99, 'Final size must be 1 to 99');
   s.mode = 'final'; s.finalSize = k;
 }
 
@@ -180,6 +191,7 @@ export function savePromo(b: Branch, p: Promo, u: User) {
   need(/^[A-Z0-9]{3,20}$/.test(code), 'Use 3 to 20 letters and numbers for the code');
   need(Number.isInteger(p.percent) && p.percent > 0 && p.percent <= 100, 'Percent must be 1 to 100');
   whole(p.monthly, 'Enter uses per month, or 0 for no limit');
+  need(!p.expires || p.expires > Date.now(), 'The last day is already over');
   b.promos = [...b.promos.filter(x => x.code !== code), { ...p, code }];
 }
 

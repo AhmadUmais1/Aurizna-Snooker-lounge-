@@ -27,6 +27,7 @@ export const isDue = (r: Reminder, now = Date.now()) => r.due <= now;
 
 export function saveReminder(s: State, r: { id?: string; title: string; note: string; branchId: string; first: number; repeat: Repeat }, now = Date.now()) {
   need(r.title.trim(), 'Write what to remind you about');
+  need(r.title.trim().length >= 2, 'The reminder is too short');
   need(Number.isFinite(r.first), 'Choose a date and time');
   const old = s.reminders.find(x => x.id === r.id);
   const moved = !old || old.first !== r.first || old.repeat !== r.repeat;

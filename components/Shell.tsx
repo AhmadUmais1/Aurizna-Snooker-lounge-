@@ -1,4 +1,5 @@
 'use client';
+import { Preferences } from '@capacitor/preferences';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { App as Native } from '@capacitor/app';
 import { useApp } from '../lib/store.tsx';
@@ -40,14 +41,23 @@ export function Shell() {
     {msg && <div role="status" className={'toast' + (msg.bad ? ' badt' : '')}>{msg.text}</div>}
   </>;
 }
+const REMEMBER = 'aurizna-remember';
 function Login() {
-  const { signIn, toggle, dark } = useApp();
-  const [name, setName] = useState(''), [pin, setPin] = useState('');
+  const { signIn, toggle, dark, say } = useApp();
+  const [name, setName] = useState(''), [pin, setPin] = useState(''), [remember, setRemember] = useState(false);
+  // Only the name is remembered, never the PIN. It stays on this phone.
+  useEffect(() => { Preferences.get({ key: REMEMBER }).then(({ value }) => { if (value) { setName(value); setRemember(true); } }); }, []);
+  const submit = () => {
+    if (!name.trim() || !pin) return say('Enter your name and PIN', true);
+    if (!signIn(name, pin)) return setPin('');
+    if (remember) Preferences.set({ key: REMEMBER, value: name.trim() }); else Preferences.remove({ key: REMEMBER });
+  };
   return <div className="login"><div className="corner"><Btn small kind="soft" onClick={toggle}>{dark ? 'Light' : 'Dark'}</Btn></div>
-    <form className="card" onSubmit={e => { e.preventDefault(); if (!signIn(name, pin)) setPin(''); }}>
+    <form className="card" onSubmit={e => { e.preventDefault(); submit(); }}>
       <Logo /><h1>Sign in</h1><span className="mut">Use your name and PIN</span>
       <Field label="Name" value={name} onChange={setName} />
-      <Num label="PIN" value={pin} onChange={setPin} />
+      <Field label="PIN" type="password" mode="numeric" maxLength={8} value={pin} onChange={v => setPin(v.replace(/\D/g, ''))} />
+      <label className="check"><input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} />Remember me</label>
       <button type="submit" className="btn main">Sign in</button>
       <Connect />
       <span className="mut small">{process.env.NEXT_PUBLIC_VERSION}</span>

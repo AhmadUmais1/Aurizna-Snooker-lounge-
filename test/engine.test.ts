@@ -34,12 +34,12 @@ for (const [w, adv] of [[0, 2], [1, 1], [2, 0]]) test(`best of 5 ending 3-${w}: 
   assert.equal(b.sessions.t1, undefined);
 });
 test('doubles costs twice, and each partner owns half of advance', () => {
-  const { b } = setup(); go(b, ['A', 'B', 'C', 'D'], { dbl: true, mode: 'final', finalSize: 1 });
+  const { b } = setup(); go(b, ['Aa', 'Bb', 'Cc', 'Dd'], { dbl: true, mode: 'final', finalSize: 1 });
   assert.equal(lose(b, 0)[0].final, 600);
-  assert.equal(E.advanceOf(b, id(b, 'C'), 'b15', true), 1); assert.equal(E.advanceOf(b, id(b, 'D'), 'b15', true), 1);
+  assert.equal(E.advanceOf(b, id(b, 'Cc'), 'b15', true), 1); assert.equal(E.advanceOf(b, id(b, 'Dd'), 'b15', true), 1);
 });
 test('century by minute, split between players', () => {
-  const { b } = setup(); E.startGame(b, { tid: 't2', gid: 'cen', dbl: false, mode: 'single', bestOf: 0, finalSize: 0, names: ['A', 'B', 'C'] }, 0);
+  const { b } = setup(); E.startGame(b, { tid: 't2', gid: 'cen', dbl: false, mode: 'single', bestOf: 0, finalSize: 0, names: ['Aa', 'Bb', 'Cc'] }, 0);
   const bills = E.endCentury(b, 't2', [0, 1, 2], 'x', 46 * E.MIN);
   assert.equal(E.sum(bills, x => x.final), 368);
 });
@@ -116,5 +116,13 @@ test('done moves a repeating reminder on and removes a one-time one', () => {
 });
 test('a reminder in the past is refused', () => {
   const { s } = setup();
-  assert.throws(() => R.saveReminder(s, { title: 'x', note: '', branchId: 'both', first: 1, repeat: 'once' }, 100), /future/);
+  assert.throws(() => R.saveReminder(s, { title: 'AC', note: '', branchId: 'both', first: 1, repeat: 'once' }, 100), /future/);
+});
+
+test('bad names, sizes and dates are refused', () => {
+  const s = E.seed(), b = s.branches[0];
+  for (const bad of ['', 'A', '12345', '@@@', 'x'.repeat(31)]) assert.throws(() => E.findOrAdd(b, bad));
+  for (const good of ['Ali', 'Ali 2', "M. O'Neil", 'علی']) assert.equal(E.findOrAdd(b, good).name, good);
+  assert.throws(() => E.startGame(b, { tid: 't1', gid: 'b6', dbl: false, mode: 'session', bestOf: 101, finalSize: 1, names: ['Ali', 'Umar'] }));
+  assert.throws(() => E.savePromo(b, { code: 'OLD', percent: 5, monthly: 0, expires: 1000, owner: '', active: true }, s.users[0]));
 });

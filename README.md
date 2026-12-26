@@ -10,6 +10,9 @@ Version 1: an Android app for one phone or tablet. Records are stored on that de
 
 On your own computer instead: Node 22, Java 21 and Android Studio, then `npm ci && npm run apk`.
 
+## Building an APK
+A push does not build one. Run **Build APK** under Actions, or put `[apk]` in the commit message.
+
 ## Versions
 The sign-in screen and Settings show the version, and the APK file is named after it. For each new release, raise `version` in `package.json` (`npm version minor --no-git-tag-version`). The build number rises by itself.
 

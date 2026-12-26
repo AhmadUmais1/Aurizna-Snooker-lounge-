@@ -97,7 +97,7 @@ export function Employees() {
   const isNew = edit && !state.users.some(u => u.id === edit.id);
   const save = () => { if (act((s, br, owner) => {
     const u = { ...edit!, name: edit!.name.trim(), limit: n(limit) };
-    E.need(u.name, 'Enter the name'); E.need(!s.users.some(x => x.id !== u.id && x.name.toLowerCase() === u.name.toLowerCase()), 'That name is already used');
+    u.name = E.validName(u.name); E.need(!E.taken(s.users, u.id, u.name), 'That name is already used');
     E.need(/^\d{4,8}$/.test(u.pin), 'PIN must be 4 to 8 digits'); E.need(u.limit >= 0, 'Enter the credit limit, or 0');
     s.users = s.users.some(x => x.id === u.id) ? s.users.map(x => x.id === u.id ? u : x) : [...s.users, u];
     s.log.unshift({ id: E.uid(), ts: Date.now(), by: owner.name, branchId: u.branchId, text: `Access saved for ${u.name}` });
@@ -140,7 +140,7 @@ export function Rates() {
       <Picks label="Available" options={[[0, 'On'], [1, 'Off']]} value={game.g.off ? 1 : 0} onChange={v => setGame({ ...game, g: { ...game.g, off: !!v } })} />
       <Btn onClick={() => { if (act((s, br, u) => {
         const g = { ...game.g, name: game.g.name.trim(), rate: n(game.rate), min: n(game.min || '0') };
-        E.need(g.name, 'Enter the name'); E.need(g.rate > 0, 'Enter the rate');
+        g.name = E.validName(g.name, 'game name'); E.need(!E.taken(br.games, g.id, g.name), 'That game is already in the list'); E.need(g.rate > 0, 'Enter the rate');
         const old = br.games.find(x => x.id === g.id);
         br.games = old ? br.games.map(x => x.id === g.id ? g : x) : [...br.games, g];
         log(s, br, u, old ? `${g.name}: ${E.rs(old.rate)} to ${E.rs(g.rate)}${g.off ? ', switched off' : ''}` : `${g.name} added at ${E.rs(g.rate)}`);
@@ -153,7 +153,7 @@ export function Rates() {
       <p className="mut small">Leave the rate empty to use the normal rate.</p>
       <Btn onClick={() => setTid('')}>Done</Btn>
     </Modal>}
-    {name !== null && <Modal title="Rename branch" onClose={() => setName(null)}><Field label="Branch name" value={name} onChange={setName} /><Btn onClick={() => { if (act((_, br) => { E.need(name.trim(), 'Enter the name'); br.name = name.trim(); }, 'Saved')) setName(null); }}>Save</Btn></Modal>}
+    {name !== null && <Modal title="Rename branch" onClose={() => setName(null)}><Field label="Branch name" value={name} onChange={setName} /><Btn onClick={() => { if (act((s, br) => { const v = E.validName(name, 'branch name'); E.need(!E.taken(s.branches, br.id, v), 'The other branch has this name'); br.name = v; }, 'Saved')) setName(null); }}>Save</Btn></Modal>}
   </>;
 }
 
@@ -205,7 +205,7 @@ export function Settings() {
     {user!.role === 'owner' && <Card title="Backup">
       <p className="mut small">{shared.status === 'off' ? 'Records are stored only on this device.' : 'A backup is your own copy of all records.'} Save a backup often and keep it private: it includes sign-in PINs.</p>
       <Btn onClick={backup}>Save a backup</Btn>
-      <details><summary>Restore a backup</summary><Field label="Paste the backup text" value={paste} onChange={setPaste} /><Btn kind="bad" onClick={() => { if (confirm('Replace all records on this device with this backup?') && restore(paste)) setPaste(''); }}>Restore</Btn></details>
+      <details><summary>Restore a backup</summary><Field label="Paste the backup text" value={paste} onChange={setPaste} maxLength={1e9} /><Btn kind="bad" onClick={() => { if (confirm('Replace all records on this device with this backup?') && restore(paste)) setPaste(''); }}>Restore</Btn></details>
     </Card>}
   </>;
 }
