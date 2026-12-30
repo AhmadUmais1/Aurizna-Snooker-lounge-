@@ -1,4 +1,4 @@
-// Keeps two phones on the same records. Every change is kept as a list of small edits, so it can be
+// Keeps phones on the same records. Every change is kept as a list of small edits, so it can be
 // redone on top of what the other phone saved. An edit that no longer fits is dropped as a whole.
 import { uid } from './engine.ts';
 import type { State } from './types.ts';
@@ -21,7 +21,7 @@ const keyed = (x: unknown) => Array.isArray(x) && x.every(i => plain(i) && keyOf
 function inside(path: string[]) {
   if (!path.length) return true;
   const last = path[path.length - 1], parent = path[path.length - 2];
-  if (['users', 'branches', 'players', 'items', 'tables', 'games', 'bills', 'credit', 'advance', 'sales', 'expenses', 'withdrawals', 'closings', 'played', 'promos', 'promoUses', 'corrections', 'refunds', 'reminders', 'done', 'log', 'sessions', 'perms'].includes(last)) return true;
+  if (['users', 'branches', 'players', 'items', 'tables', 'games', 'bills', 'credit', 'advance', 'sales', 'expenses', 'withdrawals', 'closings', 'played', 'promos', 'promoUses', 'corrections', 'refunds', 'reminders', 'done', 'log', 'review', 'sessions', 'perms'].includes(last)) return true;
   return ['users', 'branches', 'players', 'items', 'tables', 'games'].includes(parent);
 }
 
@@ -30,11 +30,13 @@ export function diff(a: unknown, b: unknown, path: string[] = [], out: Op[] = []
   if (same(a, b) || path[0] === 'applied') return out;
   if (inside(path) && keyed(a) && keyed(b)) {
     const A = a as Any[], B = b as Any[];
-    for (const x of A) if (!B.some(y => keyOf(y) === keyOf(x))) out.push({ path: [...path, '#' + keyOf(x)], from: x });
+    // Looked up by key, so long histories stay quick.
+    const before = new Map(A.map(x => [keyOf(x), x])), after = new Set(B.map(keyOf));
+    for (const x of A) if (!after.has(keyOf(x))) out.push({ path: [...path, '#' + keyOf(x)], from: x });
     let kept = false;
     const added: Op[] = [];
     B.forEach(y => {
-      const x = A.find(i => keyOf(i) === keyOf(y));
+      const x = before.get(keyOf(y));
       if (x) { kept = true; diff(x, y, [...path, '#' + keyOf(y)], out); }
       else added.push({ path: [...path, '#' + keyOf(y)], to: y, front: !kept && A.length > 0 });
     });
@@ -109,49 +111,4 @@ export function apply(doc: State, change: Change): State | null {
   } catch (e) { if (e instanceof Clash) return null; throw e; }
   next.applied = [...(next.applied ?? []), change.id].slice(-300);
   return next;
-}
-
-export interface Remote {
-  pull(have: number): Promise<{ status: 'ok' | 'same' | 'empty'; version?: number; state?: State }>;
-  push(base: number, state: State): Promise<{ status: 'ok' | 'stale'; version: number; state?: State }>;
-}
-/** `base` is the last version seen in the database; `queue` holds changes not saved there yet. */
-export interface Link { code: string; version: number; base: State; queue: Change[] }
-
-export function view(link: Link): { state: State; queue: Change[]; dropped: number } {
-  let state = link.base, dropped = 0;
-  const queue: Change[] = [];
-  for (const c of link.queue) {
-    if (state.applied?.includes(c.id)) continue;
-    const next = apply(state, c);
-    if (next) { state = next; queue.push(c); } else dropped++;
-  }
-  return { state, queue, dropped };
-}
-
-/**
- * One round with the database. `get` must return the latest link, because changes can be made while waiting.
- * Returns how many local changes had to be dropped.
- */
-export async function sync(remote: Remote, get: () => Link, set: (l: Link) => void): Promise<number> {
-  let dropped = 0;
-  const take = (version: number, base: State) => {
-    const v = view({ ...get(), base, version });
-    dropped += v.dropped;
-    set({ ...get(), base, version, queue: v.queue });
-  };
-  for (let tries = 0; tries < 5; tries++) {
-    const link = get();
-    if (!link.queue.length) {
-      const r = await remote.pull(link.version);
-      if (r.status === 'ok') take(r.version!, r.state!);
-      return dropped;
-    }
-    const v = view(link), sent = new Set(link.queue.map(c => c.id));
-    dropped += v.dropped;
-    const r = await remote.push(link.version, v.state);
-    if (r.status === 'ok') { set({ ...get(), base: v.state, version: r.version, queue: get().queue.filter(c => !sent.has(c.id)) }); if (!get().queue.length) return dropped; }
-    else take(r.version, r.state!);
-  }
-  return dropped;
 }

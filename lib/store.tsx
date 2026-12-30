@@ -4,13 +4,17 @@ import { SystemBars, SystemBarsStyle } from '@capacitor/core';
 import { Preferences } from '@capacitor/preferences';
 import { Refused, seed, newBranch } from './engine.ts';
 import { syncNotifications } from './notify.ts';
-import { cloud, Offline } from './cloud.ts';
-import { change, same, sync, view, type Link } from './sync.ts';
+import * as cloud from './cloud.ts';
+import * as disk from './disk.ts';
+import { flush, receive, view, type Phone } from './outbox.ts';
+import { toRecords, type Rec, type Records } from './records.ts';
+import { change, same } from './sync.ts';
+import { backup } from './backup.ts';
 import type { Branch, State, User } from './types.ts';
 
-const KEY = 'aurizna-v1', LINK = 'aurizna-sync', IDLE = 5 * 60e3, EVERY = 4000;
+const KEY = 'aurizna-v1', OLD = 'aurizna-sync', RING = 'aurizna-ring', IDLE = 5 * 60e3, RETRY = 15000;
 /** 'off' until this phone is connected to the shared database. */
-export interface Shared { status: 'off' | 'ok' | 'offline' | 'error'; waiting: number; note: string }
+export interface Shared { status: 'off' | 'ok' | 'offline' | 'error'; waiting: number; note: string; /** History older than this is not on the phone. 0 means all of it is. */ from: number }
 export interface Ctx {
   state: State; user: User | null; branch: Branch; all: boolean; dark: boolean; msg: { text: string; bad: boolean } | null;
   signIn(name: string, pin: string): boolean; signOut(): void; pick(id: string): void; toggle(): void;
@@ -19,10 +23,12 @@ export interface Ctx {
   act(fn: (s: State, b: Branch, u: User) => void, ok?: string): boolean;
   restore(json: string): boolean;
   shared: Shared;
-  /** Downloads the shared records onto this phone, replacing what is on it. */
-  join(code: string): Promise<boolean>;
-  /** First phone only: uploads this phone's records and sets the club code. */
-  upload(code: string): Promise<boolean>;
+  /** Signs this phone in to the shared database. 'empty' means nothing is uploaded yet. */
+  connect(email: string, password: string): Promise<'done' | 'empty' | false>;
+  /** First phone only: puts this phone's records into the empty database. */
+  upload(): Promise<boolean>;
+  forgot(email: string): Promise<void>;
+  loadOlder(from: number): Promise<void>;
   disconnect(): void;
 }
 const C = createContext<Ctx>(null!);
@@ -39,78 +45,99 @@ export function Provider({ children }: { children: ReactNode }) {
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   const say = useCallback((text: string, bad = false) => { clearTimeout(timer.current); setMsg({ text, bad }); timer.current = setTimeout(() => setMsg(null), 4000); }, []);
-  const [shared, setShared] = useState<Shared>({ status: 'off', waiting: 0, note: '' });
-  const link = useRef<Link | null>(null);
-  const busy = useRef(false), again = useRef(false);
+  const [shared, setShared] = useState<Shared>({ status: 'off', waiting: 0, note: '', from: 0 });
+  const phone = useRef<Phone>({ records: new Map(), queue: [] });
+  const meta = useRef({ connected: false, cursor: 0, from: 0 });
+  const busy = useRef(false), stop = useRef(() => {}), ring = useRef(true), who = useRef('');
 
-  const persist = useCallback(() => {
-    const failed = () => say('Could not save on this device', true);
-    if (link.current) Preferences.set({ key: LINK, value: JSON.stringify(link.current) }).catch(failed);
-    Preferences.set({ key: KEY, value: JSON.stringify(live.current) }).catch(failed);
+  const store = useCallback((records: Rec[], replace = false) => {
+    disk.write(records, { ...meta.current, queue: phone.current.queue }, replace).catch(() => say('Could not save on this device', true));
   }, [say]);
+  const notify = useCallback((s: State) => syncNotifications(ring.current ? s : { ...s, reminders: [] }), []);
   const show = useCallback((s: State) => {
     const changed = !live.current || !same(live.current.reminders, s.reminders);
-    live.current = s; setState(s); if (changed) syncNotifications(s);
+    live.current = s; setState(s); if (changed) notify(s);
+  }, [notify]);
+  const status = useCallback((e?: Error) => {
+    if (!meta.current.connected) return setShared({ status: 'off', waiting: 0, note: '', from: 0 });
+    setShared({ status: !e ? 'ok' : e instanceof cloud.Offline ? 'offline' : 'error', waiting: phone.current.queue.length, note: e?.message ?? '', from: meta.current.from });
   }, []);
 
-  const tick = useCallback(async () => {
-    if (!link.current) return;
-    if (busy.current) { again.current = true; return; }
+  const send = useCallback(async () => {
+    if (!meta.current.connected || busy.current) return;
     busy.current = true;
-    const code = link.current.code, mine = () => link.current?.code === code;
     try {
-      do {
-        again.current = false;
-        let moved = false;
-        const dropped = await sync(cloud(code), () => link.current!, l => { if (mine()) { moved = true; link.current = l; } });
-        if (!mine()) return;
-        if (moved) { show(view(link.current!).state); persist(); }
-        if (dropped) say('The other phone changed this first. Please check it and do it again.', true);
-      } while (again.current && mine());
-      setShared({ status: 'ok', waiting: link.current?.queue.length ?? 0, note: '' });
-    } catch (e) {
-      if (mine()) setShared({ status: e instanceof Offline ? 'offline' : 'error', waiting: link.current!.queue.length, note: (e as Error).message });
-    } finally { busy.current = false; }
-  }, [persist, say, show]);
+      await flush(cloud, phone.current, () => who.current, (writes, clashed) => {
+        store(writes); show(view(phone.current));
+        if (clashed) say('Another phone changed this first. It is on the owner\'s Needs review list.', true);
+      });
+      status(navigator.onLine ? undefined : new cloud.Offline('No internet'));
+    } catch (e) { status(e as Error); }
+    finally { busy.current = false; }
+  }, [say, show, status, store]);
+
+  const listen = useCallback(() => {
+    stop.current(); stop.current = () => {};
+    if (!meta.current.connected) return;
+    stop.current = cloud.watch(meta.current.cursor, (records, cursor) => {
+      receive(phone.current, records);
+      meta.current.cursor = Math.max(meta.current.cursor, cursor);
+      if (records.length) { store(records); show(view(phone.current)); }
+      status(); void send();
+    }, status);
+  }, [send, show, status, store]);
 
   const save = useCallback((s: State) => {
-    if (link.current) {
+    if (meta.current.connected) {
       const c = change(live.current, s);
-      // The database's copy of this change marks itself as applied, so a lost reply cannot apply it twice.
-      if (c.ops.length) { link.current = { ...link.current, queue: [...link.current.queue, c] }; s = view(link.current).state; }
-      setShared(x => ({ ...x, waiting: link.current!.queue.length }));
+      if (c.ops.length) phone.current.queue.push(c);
+      store([]); show(view(phone.current));
+      setShared(x => ({ ...x, waiting: phone.current.queue.length }));
+      void send();
+    } else {
+      const next = toRecords(s), writes: Rec[] = [];
+      for (const [key, data] of next) if (!same(phone.current.records.get(key), data)) writes.push({ key, data });
+      for (const key of phone.current.records.keys()) if (!next.has(key)) writes.push({ key, data: null });
+      phone.current.records = structuredClone(next);
+      store(writes); show(s);
     }
-    show(s); persist();
-    void tick();
-  }, [persist, show, tick]);
+  }, [send, show, store]);
+
+  const replace = useCallback((records: Records) => {
+    phone.current = { records, queue: [] };
+    store([...records].map(([key, data]) => ({ key, data })), true);
+    show(view(phone.current));
+  }, [show, store]);
 
   useEffect(() => {
-    const run = () => { if (!document.hidden) void tick(); };
-    const timer = setInterval(run, EVERY);
-    addEventListener('online', run); document.addEventListener('visibilitychange', run);
-    return () => { clearInterval(timer); removeEventListener('online', run); document.removeEventListener('visibilitychange', run); };
-  }, [tick]);
-
-  const replace = useCallback(async (next: Link) => {
-    // Keeps one copy of what this phone had, in case the wrong phone was connected.
-    await Preferences.set({ key: KEY + '-before-sync', value: JSON.stringify(live.current) });
-    link.current = next; show(next.base); persist(); setUserId(''); setShared({ status: 'ok', waiting: 0, note: '' });
-  }, [persist, show]);
+    // Waiting changes are retried, and listening restarts when the phone wakes or gets internet back.
+    const timer = setInterval(() => { if (!document.hidden && phone.current.queue.length) void send(); }, RETRY);
+    const wake = () => { if (!document.hidden) { listen(); void send(); } };
+    const lost = () => status(new cloud.Offline('No internet'));
+    addEventListener('online', wake); addEventListener('offline', lost); document.addEventListener('visibilitychange', wake);
+    return () => { clearInterval(timer); removeEventListener('online', wake); removeEventListener('offline', lost); document.removeEventListener('visibilitychange', wake); };
+  }, [listen, send, status]);
 
   useEffect(() => {
     (async () => {
-      const [{ value }, theme, linked] = await Promise.all([Preferences.get({ key: KEY }), Preferences.get({ key: KEY + '-theme' }), Preferences.get({ key: LINK })]);
-      setDark(theme.value !== 'light');
-      let s: State;
       // Never replace saved records that cannot be read.
       try {
-        if (linked.value) { link.current = JSON.parse(linked.value) as Link; s = view(link.current).state; setShared({ status: 'ok', waiting: link.current.queue.length, note: '' }); }
-        else s = value ? JSON.parse(value) : seed();
-      } catch { setBroken(true); return; }
-      show(s); persist();
-      void tick();
+        const [saved, theme, rings] = await Promise.all([disk.load(), Preferences.get({ key: KEY + '-theme' }), Preferences.get({ key: RING })]);
+        setDark(theme.value !== 'light'); ring.current = rings.value !== 'no';
+        if (saved.meta) {
+          meta.current = { connected: saved.meta.connected, cursor: saved.meta.cursor, from: saved.meta.from ?? 0 };
+          phone.current = { records: saved.records, queue: saved.meta.queue };
+          show(view(phone.current));
+        } else {
+          // Records kept by earlier versions move to the new storage.
+          const [old, linked] = await Promise.all([Preferences.get({ key: KEY }), Preferences.get({ key: OLD })]);
+          replace(toRecords(old.value ? JSON.parse(old.value) : linked.value ? JSON.parse(linked.value).base : seed()));
+        }
+      } catch (e) { console.error(e); setBroken(true); return; }
+      status(); listen(); void send();
     })();
-  }, [persist, show, tick]);
+    return () => stop.current();
+  }, [listen, replace, send, show, status]);
   useEffect(() => {
     document.documentElement.dataset.theme = dark ? 'dark' : 'light';
     // Keeps the phone's clock and battery icons readable in both themes.
@@ -135,30 +162,49 @@ export function Provider({ children }: { children: ReactNode }) {
 
   const value: Ctx = {
     state, user, branch, all, dark, msg, say, shared,
-    async join(code) {
+    async connect(email, password) {
       try {
-        const r = await cloud(code).pull(0);
-        if (r.status === 'empty') { say('No records uploaded yet. On the first phone, sign in as owner and use Settings.', true); return false; }
-        await replace({ code, version: r.version!, base: r.state!, queue: [] });
-        say('Connected. Sign in with your name and PIN.'); return true;
+        const { empty } = await cloud.signInCloud(email.trim(), password);
+        if (empty) return 'empty';
+        const r = await cloud.download();
+        // One copy of what this phone had, in case the wrong phone was connected.
+        await Preferences.set({ key: KEY + '-before-sync', value: JSON.stringify(live.current) });
+        meta.current = { connected: true, cursor: r.cursor, from: r.from };
+        replace(new Map(r.records.filter(x => x.data !== null).map(x => [x.key, x.data])));
+        setUserId(''); status(); listen(); say('Connected. Sign in with your name and PIN.'); return 'done';
       } catch (e) { say((e as Error).message, true); return false; }
     },
-    async upload(code) {
+    async upload() {
       try {
-        const base = structuredClone(live.current);
-        const r = await cloud(code).create(base);
-        await replace({ code, version: r.version, base, queue: [] });
-        say('Uploaded. Now connect the other phone.'); return true;
+        const records = toRecords(live.current);
+        const cursor = await cloud.upload(records);
+        meta.current = { connected: true, cursor, from: 0 };
+        replace(records); status(); listen(); say('Uploaded. Now connect the other phones.'); return true;
       } catch (e) { say((e as Error).message, true); return false; }
+    },
+    async loadOlder(from) {
+      try {
+        const records = await cloud.older(from, meta.current.from);
+        // Anything already here is newer than what was saved back then.
+        const missing = records.filter(x => x.data !== null && !phone.current.records.has(x.key));
+        meta.current.from = from; receive(phone.current, missing); store(missing); show(view(phone.current)); status();
+      } catch (e) { say((e as Error).message, true); }
+    },
+    async forgot(email) {
+      try { await cloud.resetPassword(email.trim()); say('If that account exists, a reset link is on its way'); }
+      catch (e) { say((e as Error).message, true); }
     },
     disconnect() {
-      link.current = null; setShared({ status: 'off', waiting: 0, note: '' });
-      Preferences.remove({ key: LINK }); persist();
+      stop.current(); meta.current = { connected: false, cursor: 0, from: 0 }; phone.current.records = toRecords(live.current); phone.current.queue = [];
+      store([...phone.current.records].map(([key, data]) => ({ key, data })), true); void cloud.signOutCloud(); status();
     },
     signIn(name, pin) {
       const u = live.current.users.find(x => x.name.toLowerCase() === name.trim().toLowerCase() && x.pin === pin);
       if (!u) { say('Wrong name or PIN', true); return false; }
       if (!u.active) { say('Your access is paused. Ask the owner.', true); return false; }
+      // Reminders ring on the phone only while its last user is an owner.
+      who.current = u.name; ring.current = u.role === 'owner'; Preferences.set({ key: RING, value: ring.current ? 'yes' : 'no' }); notify(live.current);
+      if (ring.current) backup(live.current);
       setUserId(u.id); setBranch(u.role === 'owner' && live.current.branches.length > 1 ? 'all' : u.branchId); setMsg(null); return true;
     },
     signOut() { setUserId(''); },
@@ -172,6 +218,7 @@ export function Provider({ children }: { children: ReactNode }) {
       save(next); if (ok) say(ok); return true;
     },
     restore(json) {
+      if (meta.current.connected) { say('Disconnect this phone before restoring a backup', true); return false; }
       try {
         const s = JSON.parse(json) as State;
         if (s.v !== 1 || !Array.isArray(s.branches) || !s.users?.some(u => u.role === 'owner')) throw 0;

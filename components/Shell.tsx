@@ -63,17 +63,28 @@ function Login() {
       <span className="mut small">{process.env.NEXT_PUBLIC_VERSION}</span>
     </form></div>;
 }
-function Connect() {
-  const { shared, join } = useApp();
-  const [open, setOpen] = useState(false), [code, setCode] = useState(''), [wait, setWait] = useState(false);
+export function Connect() {
+  const { shared, connect, upload, forgot } = useApp();
+  const [open, setOpen] = useState(false), [email, setEmail] = useState(''), [password, setPassword] = useState(''), [wait, setWait] = useState(false), [empty, setEmpty] = useState(false);
   if (shared.status !== 'off') return <span className="mut small">Shared records are on{shared.status === 'offline' ? ' (no internet now)' : ''}</span>;
   const go = async () => {
-    if (!confirm('Replace the records on this phone with the shared records?')) return;
-    setWait(true); if (await join(code.trim())) setOpen(false); setWait(false);
+    if (!confirm('If shared records exist, they replace the records on this phone. Continue?')) return;
+    setWait(true); const r = await connect(email, password); setWait(false); setEmpty(r === 'empty'); if (r === 'done') setOpen(false);
   };
   return <>
     <Btn kind="soft" onClick={() => setOpen(true)}>Connect to shared records</Btn>
-    {open && <Modal title="Connect this phone" onClose={() => setOpen(false)}><Field label="Club code" type="password" value={code} onChange={setCode} /><Btn disabled={wait || !code.trim()} onClick={go}>{wait ? 'Connecting…' : 'Connect'}</Btn></Modal>}
+    {open && <Modal title="Connect this phone" onClose={() => setOpen(false)}>
+      {empty ? <>
+        <p>The shared database is empty. Upload the records on <b>this</b> phone?</p>
+        <Btn disabled={wait} onClick={async () => { setWait(true); if (await upload()) setOpen(false); setWait(false); }}>{wait ? 'Uploading…' : "Upload this phone's records"}</Btn>
+      </> : <>
+        <p className="mut small">Use the lounge's database email and password.</p>
+        <Field label="Email" type="email" maxLength={100} value={email} onChange={setEmail} />
+        <Field label="Password" type="password" maxLength={100} value={password} onChange={setPassword} />
+        <Btn disabled={wait || !email.trim() || !password} onClick={go}>{wait ? 'Connecting…' : 'Connect'}</Btn>
+        <Btn kind="soft" disabled={!email.trim()} onClick={() => forgot(email)}>Forgot password</Btn>
+      </>}
+    </Modal>}
   </>;
 }
 function Main() {

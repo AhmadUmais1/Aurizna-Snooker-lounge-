@@ -1,4 +1,5 @@
 'use client';
+import { Connect } from './Shell.tsx';
 import { useState } from 'react';
 import { Share } from '@capacitor/share';
 import { useApp, newBranch } from '../lib/store.tsx';
@@ -13,7 +14,7 @@ const totals = (bs: Branch[], from: number, to?: number) => {
 };
 
 export function Dashboard({ go }: { go(page: string): void }) {
-  const { state, branch, all, user } = useApp();
+  const { state, branch, all, user, act } = useApp();
   const bs = shown(all, branch, state.branches), t = totals(bs, startOfDay()), money = E.can(user!, 'reports');
   const week = Array.from({ length: 7 }, (_, i) => { const d = new Date(startOfDay()); d.setDate(d.getDate() - 6 + i); const from = d.getTime(); d.setDate(d.getDate() + 1); return { from, v: totals(bs, from, d.getTime()).sales }; });
   const max = Math.max(1, ...week.map(w => w.v));
@@ -32,12 +33,17 @@ export function Dashboard({ go }: { go(page: string): void }) {
     <Card title="Sales, last 7 days">
       <div className="bars" role="img" aria-label="Sales for the last seven days">{week.map(w => <div key={w.from}><span className="small mut">{w.v ? (w.v >= 1000 ? (w.v / 1000).toFixed(1) + 'k' : w.v) : '0'}</span><i style={{ height: Math.round(w.v / max * 110) }} /><span className="small mut">{new Date(w.from).toLocaleDateString('en-GB', { weekday: 'short' })}</span></div>)}</div>
     </Card>
+    {user!.role === 'owner' && !!state.review?.length && <Card title="Needs review" right={`${state.review.length} not saved`}>
+      <p className="mut small">Another phone changed the same thing first, so these were not saved. Check the cash and enter them again if needed.</p>
+      {state.review.map(x => <Line key={x.id} label={x.text} sub={`${x.by} · ${day(x.ts)} ${clock(x.ts)}`}><Btn small kind="soft" onClick={() => act(s => { s.review = s.review!.filter(y => y.id !== x.id); }, 'Removed')}>Checked</Btn></Line>)}
+    </Card>}
     <Card title="Needs attention" right={`${warn.length} item(s)`}>{warn.length ? warn.map(w => <Line key={w} label={w} />) : <p className="empty">Nothing to check.</p>}</Card>
   </>;
 }
 
 export function Reports() {
-  const { state, branch, all } = useApp();
+  const { state, branch, all, shared, loadOlder } = useApp();
+  const [busy, setBusy] = useState(false);
   const [period, setPeriod] = useState<'day' | 'month' | 'year'>('month'), [back, setBack] = useState(0);
   const d = new Date(startOfDay()), e = new Date(startOfDay());
   if (period === 'day') { d.setDate(d.getDate() - back); e.setDate(e.getDate() - back + 1); }
@@ -52,6 +58,7 @@ export function Reports() {
   return <>
     <Head title="Reports" sub={`${all ? 'All branches' : branch.name} · ${title}`}><Btn kind="soft" onClick={() => setBack(back + 1)}>Earlier</Btn><Btn kind="soft" disabled={!back} onClick={() => setBack(back - 1)}>Later</Btn></Head>
     <Picks options={[['day', 'Daily'], ['month', 'Monthly'], ['year', 'Yearly']]} value={period} onChange={p => { setPeriod(p); setBack(0); }} />
+    {shared.from > from && <Card title="Older records are not on this phone" right="Figures are incomplete"><p className="mut small">Records before {day(shared.from)} are in the database. Download them to see this report in full.</p><Btn disabled={busy} onClick={async () => { setBusy(true); await loadOlder(from); setBusy(false); }}>{busy ? 'Downloading…' : 'Load older records'}</Btn></Card>}
     <div className="kpis"><Kpi label="Snooker sales" value={E.rs(t.sales)} note={`${t.frames} frames`} /><Kpi label="Expenses" value={E.rs(t.expenses)} /><Kpi label="Net profit" value={E.rs(t.profit)} /><Kpi label="Canteen sales" value={E.rs(t.canteen)} note="Not in snooker profit" /></div>
     <div className="two-col">
       <Card title="Expenses by category">{cats.length ? cats.map(c => <Line key={c} label={c}>{E.rs(E.sum(ex.filter(x => x.category === c), x => x.amount))}</Line>) : <p className="empty">No expenses.</p>}</Card>
@@ -177,9 +184,7 @@ export function Promos() {
 }
 
 export function Settings() {
-  const { state, user, act, restore, say, shared, upload, join, disconnect } = useApp();
-  const [code, setCode] = useState(''), [wait, setWait] = useState(false);
-  const connect = async (fn: (c: string) => Promise<boolean>, ask: string) => { if (!confirm(ask)) return; setWait(true); await fn(code.trim()); setWait(false); };
+  const { state, user, act, restore, say, shared, disconnect } = useApp();
   const [pin, setPin] = useState(''), [paste, setPaste] = useState('');
   const backup = async () => {
     const text = JSON.stringify(state);
@@ -192,12 +197,7 @@ export function Settings() {
     <Head title="Settings" sub={`${user!.name} · ${process.env.NEXT_PUBLIC_VERSION}`} />
     <Card title="Change your PIN"><Num label="New PIN, 4 to 8 digits" value={pin} onChange={setPin} /><Btn onClick={() => { if (act((_, __, u) => { E.need(/^\d{4,8}$/.test(pin), 'PIN must be 4 to 8 digits'); u.pin = pin; }, 'PIN changed')) setPin(''); }}>Change PIN</Btn></Card>
     {user!.role === 'owner' && <Card title="Shared records">
-      {shared.status === 'off' ? <>
-        <p className="mut small">Both phones then see the same records. Choose a club code of at least 10 characters and keep it private.</p>
-        <Field label="Club code" type="password" value={code} onChange={setCode} />
-        <Btn disabled={wait || code.trim().length < 10} onClick={() => connect(upload, 'Upload the records on THIS phone as the shared records?')}>Upload this phone's records</Btn>
-        <Btn kind="soft" disabled={wait || !code.trim()} onClick={() => connect(join, 'Replace the records on this phone with the shared records?')}>Use the shared records instead</Btn>
-      </> : <>
+      {shared.status === 'off' ? <><p className="mut small">All phones then see the same records.</p><Connect /></> : <>
         <p className="mut small">{shared.status === 'ok' ? 'This phone is connected.' : shared.note}{shared.waiting > 0 && ` ${shared.waiting} change(s) waiting to be sent.`}</p>
         <Btn kind="bad" onClick={() => { if (confirm('Stop sharing on this phone? Changes not yet sent stay only here.')) disconnect(); }}>Disconnect this phone</Btn>
       </>}

@@ -1,10 +1,10 @@
 # Aurizna Snooker Lounge
 
-Version 1: an Android app for one phone or tablet. Records are stored on that device and it works without internet.
+An Android app and web version. It works without internet, and phones can share records through Firebase.
 
 ## Get the APK
 1. Put this folder in a **private** GitHub repository.
-2. Open **Actions → Build APK**. It runs on every push, or press **Run workflow**.
+2. Open **Actions → Build APK**. Press **Run workflow**.
 3. When it finishes, download **Aurizna-Snooker-Lounge-APK**, unzip it and install `app-debug.apk` on the phone
    (Android asks you to allow installing from this source).
 
@@ -32,18 +32,21 @@ Import the repository in Netlify; `netlify.toml` has the settings. Every push up
 
 Change both PINs before real use (Settings, and Employees). Then check rates, tables, opening cash and canteen stock.
 
-## Two phones, same records
-1. In Supabase, open **SQL Editor**, paste all of `supabase/setup.sql`, and press **Run** (once).
-2. Install the new APK on both phones.
-3. On the phone whose records you want to keep: sign in as owner, **Settings > Shared records**, choose a club code (10+ characters), **Upload this phone's records**.
-4. On the other phone: on the sign-in screen, **Connect to shared records**, type the same club code.
+## Shared records (Firebase)
+Once, in the Firebase console:
+1. **Firestore Database > Rules**: replace everything with `firestore.rules` and press **Publish**.
+2. **Authentication > Sign-in method**: enable Email/Password, and add one user under **Users**.
+3. **Authentication > Settings > User actions**: turn off "Enable create (sign-up)".
 
-Without internet a phone keeps working and sends its changes later. If both phones changed the same thing, the first one saved wins and the other phone is told to do it again.
+Then connect the phone whose records you want to keep **first**: on its sign-in screen press **Connect to shared records**,
+enter that email and password, and press **Upload**. The first account to do this owns the database. Connect the other phones the same way.
 
-Anyone with the club code gets all records, including PINs. Employee limits are checked by the app, not by the database.
+Each record is saved on its own, and only changes are sent and received. Without internet a phone keeps working and sends later.
+If two phones change the same thing, the first wins and the other change is listed under **Needs review** on the owner's dashboard.
+A newly connected phone downloads open items and about 40 days of history; Reports offers to load older records.
+Owner phones save one backup a day in Documents/Aurizna (last 7 kept). Employee limits and PINs are checked by the app, not by the database.
 
 ## Not in this version
-- The web version seeing the same records.
 - Thermal printer printing. Bills can be shared as text.
 
 ## Rules assumed, please confirm

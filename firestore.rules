@@ -1,0 +1,23 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function owner() { return request.auth != null && get(/databases/$(database)/documents/club/owner).data.uid == request.auth.uid; }
+
+    // The first account to connect owns the database. This can never be changed from the app.
+    match /club/owner {
+      allow create: if request.auth != null && request.resource.data.uid == request.auth.uid;
+      allow get: if owner();
+    }
+    match /club/ready { allow get, create, update: if owner(); }
+
+    match /records/{key} {
+      allow read, create: if owner();
+      // Money entries can be added but never altered or removed, even by the app.
+      allow update: if owner() && (!(resource.data.c in ['credit', 'advance', 'sales', 'expenses', 'withdrawals', 'refunds', 'promoUses']) || request.resource.data.d == resource.data.d);
+      allow delete: if false;
+    }
+    match /applied/{id} {
+      allow read, create: if owner();
+    }
+  }
+}
