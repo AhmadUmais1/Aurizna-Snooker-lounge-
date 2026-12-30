@@ -2,7 +2,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { SystemBars, SystemBarsStyle } from '@capacitor/core';
 import { Preferences } from '@capacitor/preferences';
-import { Refused, seed, newBranch } from './engine.ts';
+import { uid, Refused, seed, newBranch } from './engine.ts';
 import { syncNotifications } from './notify.ts';
 import * as cloud from './cloud.ts';
 import * as disk from './disk.ts';
@@ -29,6 +29,8 @@ export interface Ctx {
   upload(): Promise<boolean>;
   forgot(email: string): Promise<void>;
   loadOlder(from: number): Promise<void>;
+  /** For an owner who forgot the PIN, proved by the database email and password. */
+  resetPin(userId: string, pin: string, email: string, password: string): Promise<boolean>;
   disconnect(): void;
 }
 const C = createContext<Ctx>(null!);
@@ -189,6 +191,16 @@ export function Provider({ children }: { children: ReactNode }) {
         const missing = records.filter(x => x.data !== null && !phone.current.records.has(x.key));
         meta.current.from = from; receive(phone.current, missing); store(missing); show(view(phone.current)); status();
       } catch (e) { say((e as Error).message, true); }
+    },
+    async resetPin(userId, pin, email, password) {
+      try {
+        await cloud.checkOwner(email.trim(), password);
+        const next = structuredClone(live.current), u = next.users.find(x => x.id === userId && x.role === 'owner');
+        if (!u || !/^\d{4,8}$/.test(pin)) { say('PIN must be 4 to 8 digits', true); return false; }
+        u.pin = pin;
+        next.log.unshift({ id: uid(), ts: Date.now(), by: u.name, branchId: u.branchId, text: `PIN reset for ${u.name}` });
+        who.current = u.name; save(next); say(`New PIN saved for ${u.name}`); return true;
+      } catch (e) { say((e as Error).message, true); return false; }
     },
     async forgot(email) {
       try { await cloud.resetPassword(email.trim()); say('If that account exists, a reset link is on its way'); }

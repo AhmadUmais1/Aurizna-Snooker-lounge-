@@ -1,6 +1,6 @@
 // Firebase. These values are meant to ship inside the app; the sign-in and firestore.rules protect the records.
-import { initializeApp } from 'firebase/app';
-import { indexedDBLocalPersistence, initializeAuth, sendPasswordResetEmail, signInWithEmailAndPassword, signOut, type Auth } from 'firebase/auth';
+import { deleteApp, initializeApp } from 'firebase/app';
+import { indexedDBLocalPersistence, inMemoryPersistence, initializeAuth, sendPasswordResetEmail, signInWithEmailAndPassword, signOut, type Auth } from 'firebase/auth';
 import { collection, doc, getDoc, getDocsFromServer, getFirestore, onSnapshot, orderBy, query, runTransaction, serverTimestamp, setDoc, Timestamp, where, writeBatch, type Firestore, type QueryDocumentSnapshot } from 'firebase/firestore';
 import { always, commit, touched, type Rec, type Records } from './records.ts';
 import type { Change } from './sync.ts';
@@ -56,6 +56,15 @@ export const signInCloud = (email: string, password: string) => guard(async () =
   try { await setDoc(owner, { uid: user.uid }); } catch { /* already claimed; reading below fails for any other account */ }
   if ((await getDoc(owner)).data()?.uid !== user.uid) throw { code: 'permission-denied' };
   return { empty: !(await getDoc(doc(db, 'club', 'ready'))).exists() };
+});
+/** Proves someone knows the database login, without changing how this phone is connected. */
+export const checkOwner = (email: string, password: string) => guard(async () => {
+  const app = initializeApp(CONFIG, 'check-' + Date.now());
+  try {
+    const auth = initializeAuth(app, { persistence: inMemoryPersistence });
+    const { user } = await signInWithEmailAndPassword(auth, email, password);
+    if ((await getDoc(doc(getFirestore(app), 'club', 'owner'))).data()?.uid !== user.uid) throw { code: 'permission-denied' };
+  } finally { await deleteApp(app); }
 });
 export const resetPassword = (email: string) => guard(() => sendPasswordResetEmail(fire().auth, email));
 export const signOutCloud = () => signOut(fire().auth).catch(() => {});

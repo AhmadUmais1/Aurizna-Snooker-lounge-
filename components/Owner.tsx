@@ -5,8 +5,15 @@ import { Share } from '@capacitor/share';
 import { useApp, newBranch } from '../lib/store.tsx';
 import * as E from '../lib/engine.ts';
 import { PERMS, type Branch, type GameType, type Promo, type User } from '../lib/types.ts';
-import { Btn, Card, Field, Grid, Head, Kpi, Line, Modal, Num, Picks, Pill, clock, day, n, startOfDay, when } from './ui.tsx';
+import { Btn, Card, Field, Grid, Head, Kpi, Line, Modal, Num, Picks, Pill, clock, day, n, when } from './ui.tsx';
 
+const nextDate = (t: number, by = 1) => { const d = new Date(t); d.setDate(d.getDate() + by); return d.getTime(); };
+/** Each branch closes on its own, so each has its own current day. */
+const current = (bs: Branch[]) => {
+  const s = bs.map(b => { const t = E.today(b); return E.stats(b, t, nextDate(t)); }), add = (f: (x: E.Stats) => number) => E.sum(s, f);
+  return { sales: add(x => x.sales), expenses: add(x => x.expenses), profit: add(x => x.profit), canteen: add(x => x.canteen), frames: add(x => x.frames), centuries: add(x => x.centuries), minutes: add(x => x.minutes) };
+};
+const latest = (bs: Branch[]) => Math.max(...bs.map(b => E.today(b)));
 const shown = (all: boolean, b: Branch, list: Branch[]) => all ? list : [b];
 const totals = (bs: Branch[], from: number, to?: number) => {
   const s = bs.map(b => E.stats(b, from, to)), add = (f: (x: E.Stats) => number) => E.sum(s, f);
@@ -15,19 +22,19 @@ const totals = (bs: Branch[], from: number, to?: number) => {
 
 export function Dashboard({ go }: { go(page: string): void }) {
   const { state, branch, all, user, act } = useApp();
-  const bs = shown(all, branch, state.branches), t = totals(bs, startOfDay()), money = E.can(user!, 'reports');
-  const week = Array.from({ length: 7 }, (_, i) => { const d = new Date(startOfDay()); d.setDate(d.getDate() - 6 + i); const from = d.getTime(); d.setDate(d.getDate() + 1); return { from, v: totals(bs, from, d.getTime()).sales }; });
+  const bs = shown(all, branch, state.branches), t = current(bs), money = E.can(user!, 'reports');
+  const week = Array.from({ length: 7 }, (_, i) => { const from = nextDate(latest(bs), i - 6); return { from, v: totals(bs, from, nextDate(from)).sales }; });
   const max = Math.max(1, ...week.map(w => w.v));
   const warn = bs.flatMap(b => E.alerts(b).map(a => (all ? b.name + ': ' : '') + a));
   return <>
-    <Head title={all ? 'All branches' : 'Dashboard'} sub={all ? 'Both lounges today' : branch.name + ', today'}><Btn kind="soft" onClick={() => go('cash')}>Cash counter</Btn>{money && <Btn onClick={() => go('reports')}>Reports</Btn>}</Head>
+    <Head title={all ? 'All branches' : 'Dashboard'} sub={all ? 'Both lounges, current day' : `${branch.name}, ${day(E.today(branch))}${E.days(branch).openedAt ? ', day is open' : ''}`}><Btn kind="soft" onClick={() => go('cash')}>Cash counter</Btn>{money && <Btn onClick={() => go('reports')}>Reports</Btn>}</Head>
     <div className="kpis">
       {money && <Kpi label="Net profit today" value={E.rs(t.profit)} note={`Sales ${E.rs(t.sales)}, expenses ${E.rs(t.expenses)}`} />}
       <Kpi label="Snooker sales" value={E.rs(t.sales)} note={`${t.frames} frames, ${t.centuries} centuries`} />
       <Kpi label="Credit outstanding" value={E.rs(E.sum(bs, E.creditTotal))} />
       <Kpi label="Canteen sales" value={E.rs(t.canteen)} note="Kept separate from snooker" />
     </div>
-    {all && <div className="two-col">{state.branches.map(b => { const s = E.stats(b, startOfDay()); return <Card key={b.id} title={b.name} right={`${Object.keys(b.sessions).length} of ${b.tables.length} in play`}>
+    {all && <div className="two-col">{state.branches.map(b => { const t = E.today(b), s = E.stats(b, t, nextDate(t)); return <Card key={b.id} title={b.name} right={`${Object.keys(b.sessions).length} of ${b.tables.length} in play`}>
       <Line label="Snooker sales">{E.rs(s.sales)}</Line><Line label="Expenses">{E.rs(s.expenses)}</Line><Line label="Profit today" strong>{E.rs(s.profit)}</Line><Line label="Canteen sales">{E.rs(s.canteen)}</Line><Line label="Cash in counter">{E.rs(E.counter(b).expected)}</Line>
     </Card>; })}</div>}
     <Card title="Sales, last 7 days">
@@ -45,14 +52,14 @@ export function Reports() {
   const { state, branch, all, shared, loadOlder } = useApp();
   const [busy, setBusy] = useState(false);
   const [period, setPeriod] = useState<'day' | 'month' | 'year'>('month'), [back, setBack] = useState(0);
-  const d = new Date(startOfDay()), e = new Date(startOfDay());
+  const bs = shown(all, branch, state.branches), d = new Date(latest(bs)), e = new Date(d);
   if (period === 'day') { d.setDate(d.getDate() - back); e.setDate(e.getDate() - back + 1); }
   if (period === 'month') { d.setDate(1); d.setMonth(d.getMonth() - back); e.setTime(d.getTime()); e.setMonth(e.getMonth() + 1); }
   if (period === 'year') { d.setMonth(0, 1); d.setFullYear(d.getFullYear() - back); e.setTime(d.getTime()); e.setFullYear(e.getFullYear() + 1); }
-  const from = d.getTime(), to = e.getTime(), bs = shown(all, branch, state.branches);
+  const from = d.getTime(), to = e.getTime();
   const title = period === 'day' ? day(from) + ' ' + d.getFullYear() : period === 'month' ? d.toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }) : String(d.getFullYear());
-  const t = totals(bs, from, to), inside = (ts: number) => ts >= from && ts < to;
-  const ex = bs.flatMap(b => b.expenses).filter(x => inside(x.ts));
+  const t = totals(bs, from, to);
+  const ex = bs.flatMap(b => { const dates = E.days(b); return b.expenses.filter(x => { const on = dates.of(x.ts); return on >= from && on < to; }); });
   const cats = [...new Set(ex.map(x => x.category))];
   const tables = bs.flatMap(b => b.tables.map(tb => { const x = E.stats(b, from, to).bills.filter(y => y.tid === tb.id); return [(all ? b.name + ', ' : '') + tb.name, x.filter(y => y.by === 'frame').reduce((a, y) => a + y.qty, 0), x.filter(y => y.by === 'minute').reduce((a, y) => a + y.qty, 0), E.rs(E.sum(x, y => y.final))]; }));
   return <>

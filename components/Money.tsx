@@ -2,7 +2,7 @@
 import { useState } from 'react';
 import { useApp } from '../lib/store.tsx';
 import * as E from '../lib/engine.ts';
-import { Btn, Card, Field, Grid, Head, Kpi, Line, Modal, Num, Picks, day, n, startOfDay, when } from './ui.tsx';
+import { Btn, Card, Field, Grid, Head, Kpi, Line, Modal, Num, Picks, day, n, when } from './ui.tsx';
 import { Names } from './Tables.tsx';
 
 type Method = 'cash' | 'online';
@@ -78,7 +78,7 @@ export function CloseDay() {
   const c = E.counter(b), last = b.closings.at(-1), playing = Object.keys(b.sessions).length;
   const shut = () => { setDlg(''); setAmt(''); setNote(''); setCounted(''); setTaken('0'); };
   return <>
-    <Head title={owner ? 'Cash counter' : 'Close day'} sub={b.name}>
+    <Head title={owner ? 'Cash counter' : 'Close day'} sub={`${b.name} · ${E.days(b).openedAt ? `day opened ${when(E.days(b).openedAt!)}` : 'no sales since the last closing'}`}>
       {owner && <Btn kind="soft" onClick={() => setDlg('open')}>Set opening cash</Btn>}
       {owner && <Btn onClick={() => setDlg('wd')}>Withdraw cash</Btn>}
     </Head>
@@ -92,6 +92,7 @@ export function CloseDay() {
       {c.withdrawals.length > 0 && <Card title="Withdrawals">{c.withdrawals.map(w => <Line key={w.id} label={w.note || 'Withdrawal'} sub={`${when(w.ts)} · ${w.by}`}>{E.rs(w.amount)}</Line>)}</Card>}
     </>}
     <Card title="End of day">
+      <p className="mut small">The day does not change at midnight. It ends only when you close it here.</p>
       <p className="mut small">Count the cash in the drawer.{playing > 0 && ` ${playing} game(s) are still running.`}</p>
       <Btn onClick={() => setDlg('close')}>Close the day</Btn>
     </Card>
@@ -125,7 +126,7 @@ export function Expenses() {
   const { branch: b, user, act } = useApp();
   const owner = user!.role === 'owner';
   const [open, setOpen] = useState(false), [cat, setCat] = useState(CATEGORIES[0]), [amt, setAmt] = useState(''), [note, setNote] = useState(''), [from, setFrom] = useState(1);
-  const list = [...b.expenses].reverse().filter(x => owner || x.ts >= startOfDay()).slice(0, 100);
+  const list = [...b.expenses].reverse().filter(x => owner || x.ts > (E.days(b).lastClose ?? 0)).slice(0, 100);
   return <>
     <Head title="Expenses" sub={b.name}><Btn onClick={() => setOpen(true)}>+ Add expense</Btn></Head>
     <Card><Grid empty="No expenses yet." head={['Date', 'Category', 'Note', 'Paid from', 'By', 'Amount']} rows={list.map(x => [when(x.ts), x.category, x.note || '-', x.fromCounter ? 'Counter' : 'Other', x.by, E.rs(x.amount)])} /></Card>

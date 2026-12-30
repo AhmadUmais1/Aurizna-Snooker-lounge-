@@ -20,6 +20,7 @@ The sign-in screen and Settings show the version, and the APK file is named afte
 - 1.1: two phones share records
 - 1.2: version shown in the app and in the APK name
 - 1.3: web version, basic validations, remember me
+- 1.4: shared records moved to Firebase, the day ends only when closed, forgot PIN, remember name and PIN
 
 ## Web version
 Import the repository in Netlify; `netlify.toml` has the settings. Every push updates the site. A commit marked `[skip ci]` does not.

@@ -318,8 +318,41 @@ export function answerCorrection(b: Branch, id: string, approve: boolean, amount
   c.status = approve ? 'approved' : 'rejected';
 }
 
+const midnight = (t: number) => new Date(t).setHours(0, 0, 0, 0);
+/**
+ * A business day runs from one day closing to the next, however late that is, and counts
+ * under the date of its first game or sale.
+ */
+export function days(b: Branch) {
+  const closes = b.closings.map(c => c.ts).sort((x, y) => x - y);
+  const period = (t: number) => { let lo = 0, hi = closes.length; while (lo < hi) { const m = (lo + hi) >> 1; if (closes[m] < t) lo = m + 1; else hi = m; } return lo; };
+  const first: number[] = [], other: number[] = [];
+  const note = (into: number[], t: number) => { const i = period(t); if (into[i] === undefined || t < into[i]) into[i] = t; };
+  // Only what happened after the previous closing can open a day.
+  const began = (start: number, end: number) => note(first, period(start) === period(end) ? start : end);
+  b.bills.forEach(x => began(x.start, x.paidAt ?? x.end));
+  b.played.forEach(x => began(x.start, x.ts));
+  b.sales.forEach(x => note(first, x.ts));
+  Object.values(b.sessions).forEach(s => note(first, s.start));
+  [b.expenses, b.withdrawals, b.credit].forEach(list => list.forEach(x => note(other, x.ts)));
+  const opened = (i: number) => first[i] ?? other[i];
+  return {
+    /** The date (its midnight) that something at time `t` counts under. */
+    of: (t: number, now = Date.now()) => midnight(opened(period(t)) ?? now),
+    /** When the day that is still open began, if anything happened in it. */
+    openedAt: opened(closes.length) as number | undefined,
+    lastClose: closes[closes.length - 1] as number | undefined,
+  };
+}
+/** The date of the day that is open now. */
+export const today = (b: Branch, now = Date.now()) => midnight(days(b).openedAt ?? now);
+/** Set when a day has been open for more than 24 hours, so it was probably forgotten. */
+export function forgotten(b: Branch, now = Date.now()) { const t = days(b).openedAt; return t !== undefined && now - t > DAY ? t : undefined; }
+
+/** `from` and `to` are dates; everything counts under its business day. */
 export function stats(b: Branch, from: number, to = Infinity) {
-  const inside = (t?: number) => t !== undefined && t >= from && t < to;
+  const d = days(b);
+  const inside = (t?: number) => { if (t === undefined) return false; const x = d.of(t); return x >= from && x < to; };
   const bills = b.bills.filter(x => x.status === 'paid' && inside(x.paidAt));
   const sales = sum(bills, x => x.final), expenses = sum(b.expenses.filter(x => inside(x.ts)), x => x.amount);
   return { bills, sales, expenses, profit: sales - expenses,

@@ -3,11 +3,12 @@ import { Preferences } from '@capacitor/preferences';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { App as Native } from '@capacitor/app';
 import { useApp } from '../lib/store.tsx';
+import * as E from '../lib/engine.ts';
 import { can } from '../lib/engine.ts';
 import { native, onNotification } from '../lib/notify.ts';
 import { isDue, markDone, snooze } from '../lib/reminders.ts';
 import type { User } from '../lib/types.ts';
-import { Btn, Field, Modal, Num, useNow } from './ui.tsx';
+import { Btn, Field, Modal, Num, Picks, useNow, day } from './ui.tsx';
 import { Tables } from './Tables.tsx';
 import { Advance, Canteen, CloseDay, Credit, Expenses } from './Money.tsx';
 import { Dashboard, Employees, History, Promos, Rates, Reports, Settings } from './Owner.tsx';
@@ -45,23 +46,49 @@ const REMEMBER = 'aurizna-remember';
 function Login() {
   const { signIn, toggle, dark, say } = useApp();
   const [name, setName] = useState(''), [pin, setPin] = useState(''), [remember, setRemember] = useState(false);
-  // Only the name is remembered, never the PIN. It stays on this phone.
-  useEffect(() => { Preferences.get({ key: REMEMBER }).then(({ value }) => { if (value) { setName(value); setRemember(true); } }); }, []);
+  // Kept on this phone only. Earlier versions kept just the name, as plain text.
+  useEffect(() => { Preferences.get({ key: REMEMBER }).then(({ value }) => {
+    if (!value) return;
+    let saved = { name: value, pin: '' };
+    try { const x = JSON.parse(value); if (typeof x?.name === 'string') saved = x; } catch { /* a plain name */ }
+    setName(saved.name); setPin(saved.pin); setRemember(true);
+  }); }, []);
   const submit = () => {
     if (!name.trim() || !pin) return say('Enter your name and PIN', true);
     if (!signIn(name, pin)) return setPin('');
-    if (remember) Preferences.set({ key: REMEMBER, value: name.trim() }); else Preferences.remove({ key: REMEMBER });
+    if (remember) Preferences.set({ key: REMEMBER, value: JSON.stringify({ name: name.trim(), pin }) }); else Preferences.remove({ key: REMEMBER });
   };
   return <div className="login"><div className="corner"><Btn small kind="soft" onClick={toggle}>{dark ? 'Light' : 'Dark'}</Btn></div>
     <form className="card" onSubmit={e => { e.preventDefault(); submit(); }}>
       <Logo /><h1>Sign in</h1><span className="mut">Use your name and PIN</span>
       <Field label="Name" value={name} onChange={setName} />
       <Field label="PIN" type="password" mode="numeric" maxLength={8} value={pin} onChange={v => setPin(v.replace(/\D/g, ''))} />
-      <label className="check"><input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} />Remember me</label>
+      <label className="check"><input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} />Remember my name and PIN</label>
+      {remember && <span className="mut small">Anyone holding this phone can then sign in. Use it on your own phone only.</span>}
       <button type="submit" className="btn main">Sign in</button>
+      <Forgot />
       <Connect />
       <span className="mut small">{process.env.NEXT_PUBLIC_VERSION}</span>
     </form></div>;
+}
+function Forgot() {
+  const { state, resetPin, forgot } = useApp();
+  const owners = state.users.filter(u => u.role === 'owner');
+  const [open, setOpen] = useState(false), [id, setId] = useState(''), [email, setEmail] = useState(''), [password, setPassword] = useState(''), [pin, setPin] = useState(''), [wait, setWait] = useState(false);
+  const who = id || owners[0]?.id;
+  return <>
+    <button type="button" className="link" onClick={() => setOpen(true)}>Forgot PIN?</button>
+    {open && <Modal title="Forgot PIN" onClose={() => setOpen(false)}>
+      <p><b>Employee:</b> ask the owner to set a new PIN under Employees.</p>
+      <p><b>Owner:</b> confirm with the database email and password, then choose a new PIN. This needs internet.</p>
+      {owners.length > 1 && <Picks label="Owner" options={owners.map(u => [u.id, u.name])} value={who} onChange={setId} />}
+      <Field label="Database email" type="email" maxLength={100} value={email} onChange={setEmail} />
+      <Field label="Database password" type="password" maxLength={100} value={password} onChange={setPassword} />
+      <Field label="New PIN, 4 to 8 digits" type="password" mode="numeric" maxLength={8} value={pin} onChange={v => setPin(v.replace(/\D/g, ''))} />
+      <Btn disabled={wait || !email.trim() || !password || pin.length < 4} onClick={async () => { setWait(true); if (await resetPin(who, pin, email, password)) setOpen(false); setWait(false); }}>{wait ? 'Checking…' : 'Set new PIN'}</Btn>
+      <Btn kind="soft" disabled={!email.trim()} onClick={() => forgot(email)}>Email me a password reset link</Btn>
+    </Modal>}
+  </>;
 }
 export function Connect() {
   const { shared, connect, upload, forgot } = useApp();
@@ -82,7 +109,7 @@ export function Connect() {
         <Field label="Email" type="email" maxLength={100} value={email} onChange={setEmail} />
         <Field label="Password" type="password" maxLength={100} value={password} onChange={setPassword} />
         <Btn disabled={wait || !email.trim() || !password} onClick={go}>{wait ? 'Connecting…' : 'Connect'}</Btn>
-        <Btn kind="soft" disabled={!email.trim()} onClick={() => forgot(email)}>Forgot password</Btn>
+        <Btn kind="soft" disabled={!email.trim()} onClick={() => forgot(email)}>Forgot database password</Btn>
       </>}
     </Modal>}
   </>;
@@ -142,6 +169,7 @@ function Main() {
       </header>
       <div className="content">
         {due.length > 0 && current[0] !== 'reminders' && <div className="due" role="status"><b>{due.length === 1 ? `${due[0].title} is due now` : `${due.length} reminders are due`}</b><Btn small kind="soft" onClick={() => go('reminders')}>Open reminders</Btn></div>}
+        {(all ? state.branches : [branch]).map(b => { const t = E.forgotten(b, now); return t !== undefined && <div key={b.id} className="due" role="status"><b>{b.name}: the day opened {day(t)} is still open</b><Btn small kind="soft" onClick={() => { if (all) pick(b.id); go('cash'); }}>Close day</Btn></div>; })}
         {body}
       </div>
     </main>

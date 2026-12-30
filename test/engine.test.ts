@@ -126,3 +126,22 @@ test('bad names, sizes and dates are refused', () => {
   assert.throws(() => E.startGame(b, { tid: 't1', gid: 'b6', dbl: false, mode: 'session', bestOf: 101, finalSize: 1, names: ['Ali', 'Umar'] }));
   assert.throws(() => E.savePromo(b, { code: 'OLD', percent: 5, monthly: 0, expires: 1000, owner: '', active: true }, s.users[0]));
 });
+
+test('the day ends only when closed, however late', () => {
+  const b = E.seed().branches[0], owner = E.seed().users[0];
+  b.items[0].stock = 50;
+  const at = (d: number, h: number) => new Date(2026, 11, d, h).getTime(), date = (d: number) => at(d, 0);
+  const sell = (t: number) => E.sell(b, { [b.items[0].id]: 1 }, 'cash', owner, t);
+  sell(at(10, 14)); sell(at(11, 1));
+  assert.equal(E.today(b, at(11, 1)), date(10));
+  assert.equal(E.stats(b, date(10), date(11)).canteen, 2 * b.items[0].price);
+  assert.equal(E.forgotten(b, at(11, 1)), undefined);
+  assert.equal(E.forgotten(b, at(11, 15)), at(10, 14));
+  E.closeDay(b, E.counter(b).expected, 0, owner, at(11, 2));
+  assert.equal(E.today(b, at(11, 3)), date(11));
+  sell(at(11, 13)); E.closeDay(b, E.counter(b).expected, 0, owner, at(11, 23));
+  sell(at(12, 13));
+  assert.equal(E.stats(b, date(11), date(12)).canteen, b.items[0].price);
+  assert.equal(E.stats(b, date(12), date(13)).canteen, b.items[0].price);
+  assert.equal(E.today(b, at(12, 14)), date(12));
+});
